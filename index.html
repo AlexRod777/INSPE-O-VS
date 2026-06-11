@@ -1,0 +1,1702 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="theme-color" content="#14532d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Inspeção">
+<title>Inspeção de Veículos — Varejão da Sucata</title>
+
+<!-- ═══ PWA ═══ -->
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;900&family=Barlow:wght@300;400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<!-- jsPDF for PDF generation -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root {
+  /* Dark green palette — replaces the old black */
+  --green-accent:#4ade80;
+  --green:#22C55E;
+  --green-dark:#16A34A;
+  --green-forest:#14532d;
+  --red:#EF4444; --red-dark:#DC2626;
+  --amber:#F59E0B; --amber-dark:#D97706;
+  --blue:#3B82F6;
+
+  /* Backgrounds: dark forest green instead of black */
+  --bg:#0f2d1a;
+  --bg2:#153922;
+  --bg3:#1a4429;
+  --bg4:#1f5030;
+
+  --border:rgba(255,255,255,0.09);
+  --border2:rgba(255,255,255,0.16);
+  --text:#F3F4F6; --text2:#d1fae5; --text3:#86efac;
+  --radius:12px; --radius-sm:8px;
+}
+
+/* Light mode overrides */
+body.light-mode {
+  --bg:#F0F4F1; --bg2:#FFFFFF; --bg3:#E6F0EA; --bg4:#D4E8DB;
+  --border:rgba(0,0,0,0.10); --border2:rgba(0,0,0,0.18);
+  --text:#111827; --text2:#374151; --text3:#6B7280;
+  --green:#16A34A; --green-dark:#15803D;
+  --red:#DC2626; --red-dark:#B91C1C;
+  --amber:#D97706; --amber-dark:#B45309;
+  --blue:#2563EB;
+}
+body.light-mode .topbar { background:linear-gradient(135deg,#14532d 0%,#166534 100%) !important; }
+body.light-mode .logo-main, body.light-mode .topbar-title { color:#F3F4F6 !important; }
+body.light-mode .logo-sub { color:#4ade80 !important; }
+body.light-mode .topbar-time { color:#4ade80 !important; }
+body.light-mode .tabs { background:#FFFFFF; border-bottom-color:rgba(0,0,0,0.12); }
+body.light-mode .tab-btn:hover:not(.active) { background:rgba(0,0,0,0.04); }
+body.light-mode .field-input,body.light-mode .field-select,body.light-mode .field-textarea { background:#FFFFFF; color:#111827; }
+body.light-mode .field-select option { background:#FFFFFF; color:#111827; }
+body.light-mode .modal { background:#FFFFFF; }
+body.light-mode .toast { background:#FFFFFF; color:#111827; }
+
+.mode-toggle-btn {
+  background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.18);
+  border-radius:8px; width:36px; height:36px;
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer; font-size:18px; transition:all 0.2s; flex-shrink:0; color:var(--text);
+}
+.mode-toggle-btn:hover { background:rgba(255,255,255,0.18); }
+
+*{ margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { font-family:'Barlow',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; font-size:15px; overflow-x:hidden; }
+
+/* ── TOPBAR ── */
+.topbar {
+  position:sticky; top:0; z-index:100;
+  background:linear-gradient(135deg,#0a2414 0%,#14532d 100%);
+  border-bottom:1px solid rgba(74,222,128,0.2);
+  padding:0 16px; display:flex; align-items:center; gap:12px; height:58px;
+  backdrop-filter:blur(20px);
+}
+.topbar-logo { display:flex; align-items:center; gap:10px; }
+.logo-icon {
+  width:44px; height:44px; border-radius:9px;
+  display:flex; align-items:center; justify-content:center;
+  overflow:hidden; flex-shrink:0; background:rgba(74,222,128,0.15);
+  border:1px solid rgba(74,222,128,0.3); font-size:22px;
+}
+.logo-txt { display:flex; flex-direction:column; line-height:1.15; }
+.logo-main { font-size:14px; font-weight:800; color:#F3F4F6; letter-spacing:.3px; }
+.logo-sub { font-size:10px; font-weight:600; color:#4ade80; letter-spacing:.8px; text-transform:uppercase; }
+.topbar-title {
+  flex:1; font-family:'Barlow Condensed',sans-serif;
+  font-weight:700; font-size:18px; text-align:center;
+  color:#d1fae5; letter-spacing:0.5px;
+}
+.topbar-time {
+  font-family:'JetBrains Mono',monospace; font-size:13px; color:#4ade80;
+  background:rgba(74,222,128,0.1); padding:4px 10px; border-radius:6px;
+  border:1px solid rgba(74,222,128,0.25);
+}
+
+/* ── TABS ── */
+.tabs { display:flex; background:var(--bg2); border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
+.tabs::-webkit-scrollbar { display:none; }
+.tab-btn {
+  flex:1; min-width:90px; padding:0 14px; height:48px;
+  border:none; background:transparent; color:var(--text3); cursor:pointer;
+  font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:12px;
+  letter-spacing:0.5px; text-transform:uppercase;
+  border-bottom:3px solid transparent; border-top:2px solid transparent;
+  transition:all 0.2s; white-space:nowrap;
+  display:flex; align-items:center; justify-content:center; gap:5px;
+  opacity:0.7;
+}
+.tab-btn.active { opacity:1; }
+/* Per-tab accent colors — valores diretos, sem encadeamento de variáveis */
+.tab-btn[data-tab="inspecao"]  { color:#FB923C; background:rgba(251,146,60,0.15);  border-left:2px solid rgba(251,146,60,0.3);  border-right:2px solid rgba(251,146,60,0.3);  }
+.tab-btn[data-tab="auditoria"] { color:#60A5FA; background:rgba(96,165,250,0.15);  border-left:2px solid rgba(96,165,250,0.3);  border-right:2px solid rgba(96,165,250,0.3);  }
+.tab-btn[data-tab="resultado"] { color:#F87171; background:rgba(248,113,113,0.15); border-left:2px solid rgba(248,113,113,0.3); border-right:2px solid rgba(248,113,113,0.3); }
+.tab-btn[data-tab="historico"] { color:#4ade80; background:rgba(74,222,128,0.15);  border-left:2px solid rgba(74,222,128,0.3);  border-right:2px solid rgba(74,222,128,0.3);  }
+
+.tab-btn[data-tab="inspecao"].active  { color:#FB923C; background:rgba(251,146,60,0.30);  border-bottom:3px solid #FB923C; border-top:2px solid #FB923C; }
+.tab-btn[data-tab="auditoria"].active { color:#60A5FA; background:rgba(96,165,250,0.30);  border-bottom:3px solid #60A5FA; border-top:2px solid #60A5FA; }
+.tab-btn[data-tab="resultado"].active { color:#F87171; background:rgba(248,113,113,0.30); border-bottom:3px solid #F87171; border-top:2px solid #F87171; }
+.tab-btn[data-tab="historico"].active { color:#4ade80; background:rgba(74,222,128,0.30);  border-bottom:3px solid #4ade80; border-top:2px solid #4ade80; }
+
+.tab-btn.active { opacity:1; }
+.tab-btn:hover:not(.active) { filter:brightness(1.3); }
+.tab-icon { font-size:15px; }
+
+/* ── SCREENS ── */
+.screen { display:none; padding:16px; max-width:680px; margin:0 auto; }
+.screen.active { display:block; }
+
+/* ── CARD ── */
+.card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:12px; overflow:hidden; }
+.card-header { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); }
+.card-header-icon { width:32px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
+.card-header-title { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:16px; letter-spacing:0.3px; }
+.card-header-sub { font-size:12px; color:var(--text3); margin-top:1px; }
+.card-body { padding:14px 16px; }
+
+/* ── FIELDS ── */
+.field-group { margin-bottom:14px; }
+.field-row { display:flex; gap:10px; }
+.field-row .field-group { flex:1; margin-bottom:0; }
+.field-label { font-size:11px; font-weight:600; color:var(--text3); text-transform:uppercase; letter-spacing:0.8px; margin-bottom:6px; display:block; }
+.field-input,.field-select,.field-textarea {
+  width:100%; padding:10px 12px;
+  background:var(--bg3); border:1px solid var(--border2);
+  border-radius:var(--radius-sm); color:var(--text);
+  font-family:'Barlow',sans-serif; font-size:15px; transition:border-color 0.2s;
+  -webkit-appearance:none;
+}
+.field-input:focus,.field-select:focus,.field-textarea:focus {
+  outline:none; border-color:var(--green-accent); box-shadow:0 0 0 3px rgba(74,222,128,0.12);
+}
+.field-select option { background:var(--bg3); }
+.field-textarea { min-height:80px; resize:vertical; }
+
+/* ── VEHICLE TYPE GRID — 3 columns, uniform cards ── */
+.vehicle-grid {
+  display:grid;
+  grid-template-columns:repeat(3, 1fr);
+  gap:8px;
+}
+.vehicle-btn {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; padding:14px 8px;
+  background:#d1d5db; border:2px solid #9ca3af;
+  border-radius:var(--radius-sm); cursor:pointer; transition:all 0.2s;
+  font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:13px;
+  color:#1f2937; text-align:center; min-height:80px;
+}
+.vehicle-btn .v-icon { font-size:26px; }
+.vehicle-btn:hover { border-color:#4ade80; background:#bbf7d0; color:#14532d; }
+.vehicle-btn.selected { border-color:#16a34a; background:#4ade80; color:#14532d; }
+
+/* ── CHECKLIST 3-STATE ── */
+.check-item {
+  display:flex; align-items:flex-start; gap:10px;
+  padding:12px 0; border-bottom:1px solid var(--border);
+}
+.check-item:last-child { border-bottom:none; }
+.check-info { flex:1; }
+.check-title { font-size:14px; font-weight:600; color:var(--text); }
+.check-sub { font-size:12px; color:var(--text3); margin-top:2px; }
+.check-btns { display:flex; gap:6px; flex-shrink:0; }
+.check-btn {
+  width:36px; height:36px; border-radius:8px;
+  border:1.5px solid var(--border2); background:var(--bg3);
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer; font-size:16px; transition:all 0.15s; color:var(--text3);
+}
+.check-btn:hover { border-color:var(--border); }
+.check-btn[data-state="ok"].active { background:rgba(34,197,94,0.15); border-color:var(--green); color:var(--green); }
+.check-btn[data-state="at"].active { background:rgba(245,158,11,0.15); border-color:var(--amber); color:var(--amber); }
+.check-btn[data-state="rep"].active { background:rgba(239,68,68,0.15); border-color:var(--red); color:var(--red); }
+
+/* ── LEGEND ── */
+.legend { display:flex; gap:12px; margin-bottom:12px; }
+.legend-item { display:flex; align-items:center; gap:4px; font-size:12px; font-weight:600; }
+.l-ok { color:var(--green); } .l-at { color:var(--amber); } .l-rep { color:var(--red); }
+
+/* ── PHOTOS — up to 10 ── */
+.photo-zone {
+  border:2px dashed var(--border2); border-radius:var(--radius-sm);
+  padding:22px; text-align:center; cursor:pointer;
+  transition:all 0.2s; background:var(--bg3);
+}
+.photo-zone:hover { border-color:var(--green-accent); background:rgba(74,222,128,0.05); }
+.photo-zone-icon { font-size:32px; margin-bottom:8px; }
+.photo-zone-txt { font-size:14px; color:var(--text3); }
+.photo-count { font-family:'JetBrains Mono',monospace; font-size:13px; color:var(--green-accent); }
+.photo-previews { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+
+/* ── PHOTO BUTTONS ── */
+.photo-btn-row { display:flex; gap:10px; margin-bottom:10px; }
+.photo-btn {
+  flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; padding:16px 10px;
+  border-radius:var(--radius-sm); cursor:pointer; transition:all 0.2s;
+  font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:13px;
+  letter-spacing:0.3px; border:2px solid transparent;
+}
+.photo-btn-cam {
+  background:rgba(34,197,94,0.12); border-color:rgba(34,197,94,0.35); color:var(--green);
+}
+.photo-btn-cam:hover { background:rgba(34,197,94,0.22); border-color:var(--green); }
+.photo-btn-gal {
+  background:rgba(59,130,246,0.12); border-color:rgba(59,130,246,0.35); color:#60A5FA;
+}
+.photo-btn-gal:hover { background:rgba(59,130,246,0.22); border-color:#60A5FA; }
+.photo-btn-icon { font-size:26px; line-height:1; }
+.photo-btn-label { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; }
+.photo-btn-sub { font-size:10px; font-weight:400; opacity:0.75; text-transform:none; letter-spacing:0; }
+.photo-thumb-wrap { position:relative; width:72px; height:72px; }
+.photo-thumb { width:72px; height:72px; border-radius:8px; object-fit:cover; border:2px solid var(--border2); display:block; }
+.photo-remove {
+  position:absolute; top:-6px; right:-6px; width:20px; height:20px;
+  background:#ef4444; border:2px solid var(--bg2); border-radius:50%;
+  color:#fff; font-size:11px; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; font-weight:700;
+}
+
+/* ── PROGRESS ── */
+.progress-bar-wrap { height:6px; background:var(--bg4); border-radius:3px; overflow:hidden; margin:8px 0; }
+.progress-bar { height:100%; background:linear-gradient(90deg,var(--green-forest),var(--green-accent)); border-radius:3px; transition:width 0.4s; }
+.progress-label { display:flex; justify-content:space-between; font-size:12px; color:var(--text3); }
+
+/* ── BUTTONS ── */
+.btn {
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  width:100%; padding:14px 20px; border:none; border-radius:var(--radius-sm);
+  cursor:pointer; font-family:'Barlow Condensed',sans-serif; font-weight:700;
+  font-size:16px; letter-spacing:0.3px; transition:all 0.2s;
+}
+.btn-primary { background:linear-gradient(135deg,var(--green-dark),var(--green)); color:#fff; }
+.btn-primary:hover { filter:brightness(1.1); }
+.btn-secondary {
+  background:var(--bg3); border:1.5px solid var(--border2); color:var(--text);
+}
+.btn-secondary:hover { border-color:var(--green-accent); color:var(--green-accent); }
+.btn-pdf { background:linear-gradient(135deg,#1d4ed8,#3b82f6); color:#fff; }
+.btn-pdf:hover { filter:brightness(1.1); }
+.btn-wpp { background:linear-gradient(135deg,#15803d,#25D366); color:#fff; }
+.btn-wpp:hover { filter:brightness(1.1); }
+.btn-sm { padding:10px 16px; font-size:14px; }
+
+/* ── KPI CARDS ── */
+.kpi-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+.kpi-card {
+  background:var(--bg2); border:1px solid var(--border);
+  border-radius:var(--radius); padding:16px 14px; text-align:center;
+}
+.kpi-value { font-family:'Barlow Condensed',sans-serif; font-size:32px; font-weight:900; }
+.kpi-unit { font-size:11px; color:var(--text3); }
+.kpi-label { font-size:12px; font-weight:600; margin-top:4px; }
+.kpi-green { border-top:3px solid var(--green); }
+.kpi-green .kpi-value { color:var(--green); }
+.kpi-amber { border-top:3px solid var(--amber); }
+.kpi-amber .kpi-value { color:var(--amber); }
+.kpi-red { border-top:3px solid var(--red); }
+.kpi-red .kpi-value { color:var(--red); }
+.kpi-blue { border-top:3px solid var(--blue); }
+.kpi-blue .kpi-value { color:var(--blue); }
+
+/* ── RESULT BANNER ── */
+.result-banner {
+  border-radius:var(--radius); padding:24px; text-align:center;
+  margin-bottom:12px; display:none;
+}
+.result-banner.show { display:block; }
+.result-banner.res-ok { background:rgba(34,197,94,0.12); border:2px solid var(--green); }
+.result-banner.res-at { background:rgba(245,158,11,0.12); border:2px solid var(--amber); }
+.result-banner.res-rep { background:rgba(239,68,68,0.12); border:2px solid var(--red); }
+.result-icon { font-size:48px; margin-bottom:8px; }
+.result-title { font-family:'Barlow Condensed',sans-serif; font-size:28px; font-weight:900; letter-spacing:1px; }
+.result-sub { font-size:14px; color:var(--text3); margin-top:4px; }
+
+/* ── HISTORY ── */
+.history-item {
+  background:var(--bg2); border:1px solid var(--border);
+  border-radius:var(--radius); padding:14px 16px; margin-bottom:10px;
+}
+.history-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; }
+.history-date { font-size:12px; color:var(--text3); margin-top:2px; }
+.history-badge { font-size:11px; font-weight:700; padding:3px 8px; border-radius:5px; white-space:nowrap; }
+.badge-ok { background:rgba(34,197,94,0.15); color:var(--green); }
+.badge-at { background:rgba(245,158,11,0.15); color:var(--amber); }
+.badge-rep { background:rgba(239,68,68,0.15); color:var(--red); }
+.history-details { font-size:13px; color:var(--text3); margin-bottom:10px; }
+.history-grid { display:flex; gap:16px; }
+.history-kpi { text-align:center; }
+.history-kpi-val { font-family:'Barlow Condensed',sans-serif; font-size:22px; font-weight:900; }
+.history-kpi-lbl { font-size:10px; color:var(--text3); text-transform:uppercase; }
+
+/* ── STATUS DOTS ── */
+.status-dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px; }
+.dot-ok { background:var(--green); }
+.dot-at { background:var(--amber); }
+.dot-rep { background:var(--red); }
+
+/* ── AUDIT TABLE ── */
+.audit-table { width:100%; border-collapse:collapse; font-size:13px; }
+.audit-table th { padding:8px 12px; font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.7px; text-align:left; border-bottom:1px solid var(--border); }
+.audit-table td { padding:10px 12px; border-bottom:1px solid var(--border); }
+.audit-table tr:last-child td { border-bottom:none; }
+.audit-table tr:hover td { background:rgba(255,255,255,0.03); }
+
+/* ── AUDIT ACTION ROW ── */
+.audit-actions { display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
+.audit-actions .btn { width:auto; flex:1; min-width:120px; }
+
+/* ── TOAST ── */
+.toast {
+  position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(100px);
+  background:var(--bg2); border:1px solid var(--border2);
+  border-radius:10px; padding:12px 20px; display:flex; gap:10px; align-items:center;
+  font-size:14px; font-weight:500; z-index:9999;
+  transition:transform 0.3s; white-space:nowrap;
+  box-shadow:0 4px 24px rgba(0,0,0,0.4);
+}
+.toast.show { transform:translateX(-50%) translateY(0); }
+
+/* ── CONFIG MODAL ── */
+.modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:200; align-items:center; justify-content:center; }
+.modal-overlay.open { display:flex; }
+.modal { background:var(--bg2); border:1px solid var(--border2); border-radius:var(--radius); padding:24px; width:92%; max-width:400px; }
+.modal-title { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:20px; margin-bottom:16px; }
+.modal-close { float:right; background:none; border:none; color:var(--text3); font-size:20px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="topbar-logo">
+    <div class="logo-icon" style="background:transparent;border:none;padding:2px;">
+      <img src="data:image/png;base64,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" style="width:36px;height:36px;border-radius:8px;object-fit:contain;display:block;">
+    </div>
+    <div class="logo-txt">
+      <span class="logo-main">INSPEÇÃO DE VEÍCULOS</span>
+      <span class="logo-sub">Varejão da Sucata</span>
+    </div>
+  </div>
+  <div class="topbar-title"></div>
+  <div class="topbar-time" id="clock">--:--</div>
+  <button class="mode-toggle-btn" id="mode-toggle-btn" onclick="toggleMode()" title="Alternar modo claro/escuro">🌙</button>
+  <button class="mode-toggle-btn" onclick="openConfig()" title="Configurações">⚙️</button>
+</div>
+
+<!-- TABS -->
+<div class="tabs">
+  <button class="tab-btn active" data-tab="inspecao" onclick="showTab('inspecao',this)"><span class="tab-icon">🔍</span>Inspeção</button>
+  <button class="tab-btn" data-tab="auditoria" onclick="showTab('auditoria',this)"><span class="tab-icon">📋</span>Auditoria</button>
+  <button class="tab-btn" data-tab="resultado" onclick="showTab('resultado',this)"><span class="tab-icon">✅</span>Resultado</button>
+  <button class="tab-btn" data-tab="historico" onclick="showTab('historico',this)"><span class="tab-icon">🕐</span>Histórico</button>
+</div>
+
+<!-- ═══ SCREEN: INSPEÇÃO ═══ -->
+<div class="screen active" id="screen-inspecao">
+
+  <!-- Tipo de Veículo — 3 colunas uniformes -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(74,222,128,0.15)">🚛</div>
+      <div>
+        <div class="card-header-title">Tipo de veículo</div>
+        <div class="card-header-sub">Selecione o tipo do veículo</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="vehicle-grid">
+        <button class="vehicle-btn" data-v="Toco" onclick="selectVehicle(this)">
+          <span class="v-icon">🚚</span>Toco
+        </button>
+        <button class="vehicle-btn" data-v="Truck" onclick="selectVehicle(this)">
+          <span class="v-icon">🚛</span>Truck
+        </button>
+        <button class="vehicle-btn" data-v="Carreta" onclick="selectVehicle(this)">
+          <span class="v-icon">🚜</span>Carreta
+        </button>
+        <button class="vehicle-btn" data-v="Cam. Basculante" onclick="selectVehicle(this)">
+          <span class="v-icon">🪣</span>Basculante
+        </button>
+        <button class="vehicle-btn" data-v="Caminhonete" onclick="selectVehicle(this)">
+          <span class="v-icon">🛻</span>Caminhonete
+        </button>
+        <button class="vehicle-btn" data-v="Carro / Utilitário" onclick="selectVehicle(this)">
+          <span class="v-icon">🚗</span>Utilitário
+        </button>
+        <button class="vehicle-btn" data-v="Bi-trem" onclick="selectVehicle(this)">
+          <span class="v-icon">🚌</span>Bi-trem
+        </button>
+        <button class="vehicle-btn" data-v="Rodotrem" onclick="selectVehicle(this)">
+          <span class="v-icon">🚐</span>Rodotrem
+        </button>
+        <button class="vehicle-btn" data-v="Outros" onclick="selectVehicle(this)">
+          <span class="v-icon">🔧</span>Outros
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Identificação -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(59,130,246,0.15)">🪪</div>
+      <div>
+        <div class="card-header-title">Identificação</div>
+        <div class="card-header-sub">Dados do veículo e carga</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="field-group">
+        <label class="field-label">Placa</label>
+        <input type="text" class="field-input" id="placa" placeholder="ABC-1234" maxlength="8" oninput="updateProgress()">
+      </div>
+      <div class="field-group">
+        <label class="field-label">Fornecedor</label>
+        <input type="text" class="field-input" id="fornecedor" placeholder="Nome do fornecedor" oninput="updateProgress()">
+      </div>
+      <div class="field-group">
+        <label class="field-label">Tipo de sucata</label>
+        <select class="field-select" id="tipo-sucata" onchange="updateProgress()">
+          <option value="">Selecione...</option>
+          <option>Sucata Ferrosa</option>
+          <option>Sucata Não Ferrosa</option>
+          <option>Sucata Mista</option>
+          <option>Aparas de Aço</option>
+          <option>Cavaco</option>
+          <option>Ferro Fundido</option>
+          <option>Inox</option>
+          <option>Alumínio</option>
+          <option>Cobre / Bronze / Latão</option>
+          <option>Outros</option>
+        </select>
+      </div>
+
+      <!-- AUDITORIA -->
+      <div class="field-group" style="margin-bottom:0">
+        <label class="field-label">Auditoria</label>
+        <div style="display:flex;gap:20px;align-items:center;padding:10px 12px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--radius-sm)">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;font-weight:600;color:var(--green)">
+            <input type="radio" name="auditoria" id="aud-sim" value="sim"
+              style="width:18px;height:18px;accent-color:var(--green);cursor:pointer"
+              onchange="toggleAuditoriaPanel()">
+            SIM
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text3)">
+            <input type="radio" name="auditoria" id="aud-nao" value="nao"
+              style="width:18px;height:18px;accent-color:var(--red);cursor:pointer"
+              onchange="toggleAuditoriaPanel()">
+            NÃO
+          </label>
+        </div>
+      </div>
+
+      <!-- Painel de detalhes — visível apenas quando SIM -->
+      <div id="auditoria-panel" style="display:none;margin-top:10px;padding:14px;background:rgba(96,165,250,0.07);border:1px solid rgba(96,165,250,0.25);border-radius:var(--radius-sm);">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+          <span style="font-size:15px">🔎</span>
+          <span style="font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;color:#60A5FA;letter-spacing:0.4px;text-transform:uppercase">Detalhes da Auditoria</span>
+        </div>
+
+        <!-- Pesos -->
+        <div class="field-row" style="margin-bottom:12px">
+          <div class="field-group">
+            <label class="field-label">Peso de Entrada <span style="font-size:10px;color:var(--text3)">(kg)</span></label>
+            <input type="number" class="field-input" id="aud-peso-entrada" placeholder="0" min="0" step="1"
+              style="border-color:rgba(96,165,250,0.3)">
+          </div>
+          <div class="field-group">
+            <label class="field-label">Peso da Impureza <span style="font-size:10px;color:var(--text3)">(kg)</span></label>
+            <input type="number" class="field-input" id="aud-peso-impureza" placeholder="0" min="0" step="1"
+              style="border-color:rgba(96,165,250,0.3)">
+          </div>
+        </div>
+
+        <!-- Tipos de impureza — multi -->
+        <div class="field-group" style="margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <label class="field-label" style="margin-bottom:0">Tipos de Impureza</label>
+            <button type="button" onclick="addImpurezaLinha()"
+              style="display:flex;align-items:center;gap:5px;background:rgba(96,165,250,0.15);border:1px solid rgba(96,165,250,0.35);color:#60A5FA;border-radius:6px;padding:4px 10px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:12px;letter-spacing:0.4px;cursor:pointer;">
+              + ADICIONAR
+            </button>
+          </div>
+          <div id="impureza-lista" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+
+        <!-- Observações -->
+        <div class="field-group" style="margin-bottom:0">
+          <label class="field-label">Observações</label>
+          <textarea class="field-textarea" id="aud-obs"
+            placeholder="Descreva impurezas não listadas ou informações adicionais..."
+            style="border-color:rgba(96,165,250,0.3);min-height:70px"></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Checklist -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(74,222,128,0.15)">📋</div>
+      <div style="flex:1">
+        <div class="card-header-title">Checklist do veículo</div>
+        <div class="card-header-sub">Avalie cada item</div>
+      </div>
+      <div class="legend">
+        <span class="legend-item l-ok">✓ OK</span>
+        <span class="legend-item l-at">△ At.</span>
+        <span class="legend-item l-rep">✕ Rep.</span>
+      </div>
+    </div>
+    <div class="card-body" style="padding-bottom:6px">
+      <div id="checklist-wrap"></div>
+      <div style="margin-top:12px">
+        <div class="progress-label">
+          <span>Progresso do checklist</span>
+          <span id="prog-txt">0 / 12</span>
+        </div>
+        <div class="progress-bar-wrap"><div class="progress-bar" id="prog-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Condições da Carga -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(74,222,128,0.15)">♻️</div>
+      <div>
+        <div class="card-header-title">Condições da carga</div>
+        <div class="card-header-sub">Verifique as condições gerais</div>
+      </div>
+    </div>
+    <div class="card-body" style="padding-bottom:6px">
+      <div id="carga-wrap"></div>
+    </div>
+  </div>
+
+  <!-- Fotos — até 10 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(59,130,246,0.15)">📷</div>
+      <div style="flex:1">
+        <div class="card-header-title">Fotos da inspeção</div>
+        <div class="card-header-sub">Até 10 fotos por inspeção</div>
+      </div>
+      <span class="photo-count" id="photo-count">0/10</span>
+    </div>
+    <div class="card-body">
+      <!-- Input câmera: captura direta -->
+      <input type="file" id="photo-input-cam" multiple accept="image/jpeg,image/jpg,image/png,image/gif,image/webp,image/bmp,image/heic,image/heif" capture="environment" style="display:none" onchange="handlePhotos(event)">
+      <!-- Input galeria/arquivos: sem capture, abre seletor de arquivos -->
+      <input type="file" id="photo-input-gal" multiple accept="image/jpeg,image/jpg,image/png,image/gif,image/webp,image/bmp,image/heic,image/heif" style="display:none" onchange="handlePhotos(event)">
+
+      <div class="photo-btn-row">
+        <div class="photo-btn photo-btn-cam" onclick="addPhotoCamera()">
+          <span class="photo-btn-icon">📷</span>
+          <span class="photo-btn-label">Câmera</span>
+          <span class="photo-btn-sub">Tirar foto agora</span>
+        </div>
+        <div class="photo-btn photo-btn-gal" onclick="addPhotoGallery()">
+          <span class="photo-btn-icon">🖼️</span>
+          <span class="photo-btn-label">Galeria / Arquivo</span>
+          <span class="photo-btn-sub">JPG · PNG · GIF · WEBP · BMP · HEIC</span>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:11px;color:var(--text3)">Máximo 10 fotos por inspeção</span>
+        <span class="photo-count" id="photo-count-inline">0/10</span>
+      </div>
+      <div class="photo-previews" id="photo-previews"></div>
+    </div>
+  </div>
+
+  <!-- Observações -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(245,158,11,0.15)">📝</div>
+      <div><div class="card-header-title">Observações</div></div>
+    </div>
+    <div class="card-body">
+      <textarea class="field-textarea" id="obs" placeholder="Irregularidades, danos, comentários gerais..."></textarea>
+    </div>
+  </div>
+
+  <!-- Responsável -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(59,130,246,0.15)">👤</div>
+      <div><div class="card-header-title">Responsável</div></div>
+    </div>
+    <div class="card-body">
+      <div class="field-row">
+        <div class="field-group">
+          <label class="field-label">Inspetor</label>
+          <input type="text" class="field-input" id="inspetor" placeholder="Nome">
+        </div>
+        <div class="field-group">
+          <label class="field-label">Setor</label>
+          <select class="field-select" id="setor">
+            <option value="">Setor...</option>
+            <option>Portaria</option>
+            <option>Balança</option>
+            <option>Classificação</option>
+            <option>Compras</option>
+            <option>Operações</option>
+            <option>Segurança</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" onclick="finalizarInspecao()" style="margin-bottom:24px">
+    📋 Finalizar inspeção
+  </button>
+</div>
+
+<!-- ═══ SCREEN: AUDITORIA ═══ -->
+<div class="screen" id="screen-auditoria">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(59,130,246,0.15)">🔎</div>
+      <div>
+        <div class="card-header-title">Auditoria de Inspeções</div>
+        <div class="card-header-sub">Revisão, validação e exportação dos registros</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="field-row" style="margin-bottom:14px">
+        <div class="field-group">
+          <label class="field-label">Data início</label>
+          <input type="date" class="field-input" id="aud-inicio">
+        </div>
+        <div class="field-group">
+          <label class="field-label">Data fim</label>
+          <input type="date" class="field-input" id="aud-fim">
+        </div>
+      </div>
+      <div class="field-group" style="margin-bottom:14px">
+        <label class="field-label">Filtrar por resultado</label>
+        <select class="field-select" id="aud-filtro" onchange="renderAuditoria()">
+          <option value="">Todos</option>
+          <option value="ok">Aprovado</option>
+          <option value="at">Atenção</option>
+          <option value="rep">Reprovado</option>
+        </select>
+      </div>
+      <!-- Ações da auditoria -->
+      <div class="audit-actions">
+        <button class="btn btn-secondary btn-sm" onclick="renderAuditoria()">🔍 Buscar</button>
+        <button class="btn btn-pdf btn-sm" onclick="gerarRelatorioPDF()">📄 Baixar PDF</button>
+        <button class="btn btn-wpp btn-sm" onclick="enviarAuditoriaWhatsApp()">💬 Enviar WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(74,222,128,0.15)">📊</div>
+      <div><div class="card-header-title">Registros encontrados</div></div>
+    </div>
+    <div class="card-body" style="padding:0">
+      <div id="auditoria-list" style="padding:14px 16px">
+        <div style="text-align:center;color:var(--text3);padding:24px 0;font-size:14px">
+          📭 Nenhuma inspeção finalizada ainda
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ SCREEN: RESULTADO ═══ -->
+<div class="screen" id="screen-resultado">
+  <div class="result-banner" id="result-banner">
+    <div class="result-icon" id="result-icon">✅</div>
+    <div class="result-title" id="result-title">APROVADO</div>
+    <div class="result-sub" id="result-sub">Veículo liberado para descarga</div>
+  </div>
+
+  <div class="kpi-row">
+    <div class="kpi-card kpi-green">
+      <div class="kpi-value" id="res-ok">0</div>
+      <div class="kpi-unit">itens</div>
+      <div class="kpi-label">✓ Aprovados</div>
+    </div>
+    <div class="kpi-card kpi-amber">
+      <div class="kpi-value" id="res-at">0</div>
+      <div class="kpi-unit">itens</div>
+      <div class="kpi-label">△ Atenção</div>
+    </div>
+    <div class="kpi-card kpi-red" style="grid-column:1/-1">
+      <div class="kpi-value" id="res-rep">0</div>
+      <div class="kpi-unit">itens com irregularidade</div>
+      <div class="kpi-label">✕ Reprovados</div>
+    </div>
+  </div>
+
+  <div class="card" id="res-details" style="display:none">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(239,68,68,0.15)">⚠️</div>
+      <div><div class="card-header-title">Itens com problema</div></div>
+    </div>
+    <div class="card-body" id="res-problems"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(59,130,246,0.15)">📄</div>
+      <div><div class="card-header-title">Resumo da inspeção</div></div>
+    </div>
+    <div class="card-body">
+      <table style="width:100%;font-size:14px;border-collapse:collapse">
+        <tr><td style="padding:6px 0;color:var(--text3);width:40%">Placa</td><td style="padding:6px 0;font-weight:600" id="sum-placa">—</td></tr>
+        <tr><td style="padding:6px 0;color:var(--text3)">Veículo</td><td style="padding:6px 0;font-weight:600" id="sum-veiculo">—</td></tr>
+        <tr><td style="padding:6px 0;color:var(--text3)">Fornecedor</td><td style="padding:6px 0;font-weight:600" id="sum-fornecedor">—</td></tr>
+        <tr><td style="padding:6px 0;color:var(--text3)">Tipo de sucata</td><td style="padding:6px 0;font-weight:600" id="sum-sucata">—</td></tr>
+        <tr><td style="padding:6px 0;color:var(--text3)">Inspetor</td><td style="padding:6px 0;font-weight:600" id="sum-inspetor">—</td></tr>
+        <tr><td style="padding:6px 0;color:var(--text3)">Data/Hora</td><td style="padding:6px 0;font-family:'JetBrains Mono',monospace;font-size:12px" id="sum-dt">—</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- Fotos da última inspeção -->
+  <div class="card" id="res-fotos-card" style="display:none">
+    <div class="card-header">
+      <div class="card-header-icon" style="background:rgba(59,130,246,0.15)">📷</div>
+      <div><div class="card-header-title">Fotos registradas</div></div>
+    </div>
+    <div class="card-body">
+      <div class="photo-previews" id="res-fotos"></div>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:10px;margin-bottom:8px">
+    <button class="btn btn-pdf" onclick="gerarPDFUltima()" style="flex:1">📄 Baixar PDF</button>
+    <button class="btn btn-wpp" onclick="enviarResultadoWhatsApp()" style="flex:1">💬 WhatsApp</button>
+  </div>
+  <div style="display:flex;gap:10px;margin-bottom:24px">
+    <button class="btn btn-secondary" onclick="compartilhar()" style="flex:1">📤 Compartilhar</button>
+    <button class="btn btn-primary" onclick="novaInspecao()" style="flex:1">+ Nova</button>
+  </div>
+</div>
+
+<!-- ═══ SCREEN: HISTÓRICO ═══ -->
+<div class="screen" id="screen-historico">
+  <div class="kpi-row">
+    <div class="kpi-card kpi-green">
+      <div class="kpi-value" id="hist-total">0</div>
+      <div class="kpi-unit">inspeções</div>
+      <div class="kpi-label">Total</div>
+    </div>
+    <div class="kpi-card kpi-blue">
+      <div class="kpi-value" id="hist-hoje">0</div>
+      <div class="kpi-unit">inspeções</div>
+      <div class="kpi-label">Hoje</div>
+    </div>
+    <div class="kpi-card kpi-green">
+      <div class="kpi-value" id="hist-aprov">0</div>
+      <div class="kpi-unit">aprovações</div>
+      <div class="kpi-label">Aprovados</div>
+    </div>
+    <div class="kpi-card kpi-red">
+      <div class="kpi-value" id="hist-reprov">0</div>
+      <div class="kpi-unit">reprovações</div>
+      <div class="kpi-label">Reprovados</div>
+    </div>
+  </div>
+
+  <div id="historico-list">
+    <div style="text-align:center;color:var(--text3);padding:32px 0;font-size:14px">
+      📭 Nenhuma inspeção registrada ainda
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast">
+  <span id="toast-icon">✅</span>
+  <span id="toast-msg">Mensagem</span>
+</div>
+
+<!-- CONFIG MODAL -->
+<div class="modal-overlay" id="config-modal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeConfig()">✕</button>
+    <div class="modal-title">⚙️ Configurações</div>
+    <div class="field-group">
+      <label class="field-label">Número WhatsApp (com DDI)</label>
+      <input type="tel" class="field-input" id="cfg-wpp" placeholder="5585999999999">
+      <div style="font-size:11px;color:var(--text3);margin-top:4px">Ex: 5585999999999 (Brasil + DDD + número)</div>
+    </div>
+    <div class="field-group">
+      <label class="field-label">Nome da empresa / unidade</label>
+      <input type="text" class="field-input" id="cfg-empresa" placeholder="Ex: Reciclagem Norte">
+    </div>
+    <button class="btn btn-primary" onclick="salvarConfig()" style="margin-top:8px">💾 Salvar configurações</button>
+  </div>
+</div>
+
+<script>
+// ─── CHECKLIST DATA ───────────────────────────────────────────────────────────
+const CHECKLIST_ITEMS = [
+  { id:'pneus',   title:'Pneus e rodas',       sub:'Estado, calibragem, sem corte ou desgaste excessivo' },
+  { id:'freios',  title:'Freios',              sub:'Ruído, pedal firme, sem vazamento de ar' },
+  { id:'ilum',    title:'Iluminação',          sub:'Faróis, lanternas, setas e ré funcionando' },
+  { id:'carroce', title:'Carroceria',          sub:'Grades, bordas e assoalho sem danos estruturais' },
+  { id:'amarr',   title:'Amarração da carga',  sub:'Correntes, cintas ou lonas fixando a carga' },
+  { id:'vazam',   title:'Sem vazamentos',      sub:'Sem fluidos, óleo ou contaminantes no veículo' },
+  { id:'docum',   title:'Documentação',        sub:'CNH, CRLV e Nota Fiscal em ordem' },
+  { id:'higiene', title:'Higiene do veículo',  sub:'Sem resíduos perigosos ou mistura de materiais' },
+  { id:'acesso',  title:'Acesso seguro',       sub:'Escadas, plataformas e travas em boas condições' },
+];
+
+const CARGA_ITEMS = [
+  { id:'compativel', title:'Tipo compatível',       sub:'Material condiz com a Nota Fiscal' },
+  { id:'altura',     title:'Altura adequada',        sub:'Máx. 4,40 m — verificar na balança' },
+  { id:'residuos',   title:'Sem resíduos proibidos', sub:'Sem lixo doméstico, eletrônicos ou perigosos' },
+];
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let state = {
+  veiculo: '',
+  checkStates: {},
+  cargaStates: {},
+  photos: [],            // array of base64 strings — max 10
+  historico: (()=>{ try { return JSON.parse(localStorage.getItem('inspecao_historico')||'[]'); } catch(e){ return []; } })(),
+  lastResult: null,
+};
+
+// ─── CONFIG ───────────────────────────────────────────────────────────────────
+function getCfg() {
+  try { return JSON.parse(localStorage.getItem('insp_cfg')||'{}'); } catch(e){ return {}; }
+}
+function salvarConfig() {
+  const cfg = {
+    wpp: document.getElementById('cfg-wpp').value.replace(/\D/g,''),
+    empresa: document.getElementById('cfg-empresa').value.trim(),
+  };
+  localStorage.setItem('insp_cfg', JSON.stringify(cfg));
+  closeConfig();
+  showToast('💾','Configurações salvas!');
+}
+function openConfig() {
+  const cfg = getCfg();
+  document.getElementById('cfg-wpp').value = cfg.wpp || '';
+  document.getElementById('cfg-empresa').value = cfg.empresa || '';
+  document.getElementById('config-modal').classList.add('open');
+}
+function closeConfig() {
+  document.getElementById('config-modal').classList.remove('open');
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+function init() {
+  renderChecklist();
+  updateClock();
+  setInterval(updateClock, 1000);
+  const today = new Date().toISOString().split('T')[0];
+  if (document.getElementById('aud-inicio')) document.getElementById('aud-inicio').value = today;
+  if (document.getElementById('aud-fim')) document.getElementById('aud-fim').value = today;
+  renderHistorico();
+  renderAuditoria();
+}
+
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+}
+
+// ─── TABS ─────────────────────────────────────────────────────────────────────
+function showTab(tab, btn) {
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('screen-'+tab).classList.add('active');
+  btn.classList.add('active');
+  if (tab==='historico') renderHistorico();
+  if (tab==='auditoria') renderAuditoria();
+  if (tab==='resultado') renderResultado();
+}
+
+// ─── MODE ─────────────────────────────────────────────────────────────────────
+function toggleMode() {
+  document.body.classList.toggle('light-mode');
+  document.getElementById('mode-toggle-btn').textContent =
+    document.body.classList.contains('light-mode') ? '🌞' : '🌙';
+}
+
+// ─── VEHICLE ─────────────────────────────────────────────────────────────────
+function selectVehicle(el) {
+  document.querySelectorAll('.vehicle-btn').forEach(b=>b.classList.remove('selected'));
+  el.classList.add('selected');
+  state.veiculo = el.dataset.v;
+  updateProgress();
+}
+
+// ─── CHECKLIST ────────────────────────────────────────────────────────────────
+function renderChecklist() {
+  const wrap = document.getElementById('checklist-wrap');
+  wrap.innerHTML = CHECKLIST_ITEMS.map(item => `
+    <div class="check-item">
+      <div class="check-info">
+        <div class="check-title">${item.title}</div>
+        <div class="check-sub">${item.sub}</div>
+      </div>
+      <div class="check-btns">
+        <button class="check-btn" data-id="${item.id}" data-state="ok" onclick="setCheck('${item.id}','ok',this)">✓</button>
+        <button class="check-btn" data-id="${item.id}" data-state="at" onclick="setCheck('${item.id}','at',this)">△</button>
+        <button class="check-btn" data-id="${item.id}" data-state="rep" onclick="setCheck('${item.id}','rep',this)">✕</button>
+      </div>
+    </div>
+  `).join('');
+  renderCarga();
+}
+
+function renderCarga() {
+  const wrap = document.getElementById('carga-wrap');
+  if (!wrap) return;
+  wrap.innerHTML = CARGA_ITEMS.map(item => `
+    <div class="check-item">
+      <div class="check-info">
+        <div class="check-title">${item.title}</div>
+        <div class="check-sub">${item.sub}</div>
+      </div>
+      <div class="check-btns">
+        <button class="check-btn" data-id="c_${item.id}" data-state="ok" onclick="setCheck('c_${item.id}','ok',this)">✓</button>
+        <button class="check-btn" data-id="c_${item.id}" data-state="at" onclick="setCheck('c_${item.id}','at',this)">△</button>
+        <button class="check-btn" data-id="c_${item.id}" data-state="rep" onclick="setCheck('c_${item.id}','rep',this)">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function setCheck(id, s, btn) {
+  const prev = state.checkStates[id];
+  if (prev === s) {
+    delete state.checkStates[id];
+    document.querySelectorAll(`.check-btn[data-id="${id}"]`).forEach(b=>b.classList.remove('active'));
+  } else {
+    state.checkStates[id] = s;
+    document.querySelectorAll(`.check-btn[data-id="${id}"]`).forEach(b=>{
+      b.classList.remove('active');
+      if (b.dataset.state===s) b.classList.add('active');
+    });
+  }
+  updateProgress();
+}
+
+function updateProgress() {
+  const total = CHECKLIST_ITEMS.length + CARGA_ITEMS.length;
+  const done  = Object.keys(state.checkStates).length;
+  const pct   = Math.round(done/total*100);
+  document.getElementById('prog-bar').style.width = pct+'%';
+  document.getElementById('prog-txt').textContent = done+' / '+total;
+}
+
+// ─── PHOTOS — max 10 ──────────────────────────────────────────────────────────
+function addPhotoCamera() {
+  if (state.photos.length >= 10) { showToast('⚠️','Máximo de 10 fotos atingido'); return; }
+  document.getElementById('photo-input-cam').click();
+}
+
+function addPhotoGallery() {
+  if (state.photos.length >= 10) { showToast('⚠️','Máximo de 10 fotos atingido'); return; }
+  document.getElementById('photo-input-gal').click();
+}
+
+// mantido por compatibilidade
+function addPhoto() { addPhotoGallery(); }
+
+function handlePhotos(e) {
+  const remaining = 10 - state.photos.length;
+  const files = Array.from(e.target.files).slice(0, remaining);
+  let loaded = 0;
+  if (!files.length) return;
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      if (state.photos.length < 10) {
+        state.photos.push(ev.target.result);
+      }
+      loaded++;
+      if (loaded === files.length) renderPhotos();
+    };
+    reader.readAsDataURL(file);
+  });
+  e.target.value = '';
+}
+
+function renderPhotos() {
+  const cnt = state.photos.length+'/10';
+  document.getElementById('photo-count').textContent = cnt;
+  const il = document.getElementById('photo-count-inline');
+  if (il) il.textContent = cnt;
+  const prev = document.getElementById('photo-previews');
+  prev.innerHTML = state.photos.map((src,i)=>
+    `<div class="photo-thumb-wrap">
+       <img class="photo-thumb" src="${src}" alt="Foto ${i+1}">
+       <div class="photo-remove" onclick="removePhoto(${i})">✕</div>
+     </div>`
+  ).join('');
+}
+
+function removePhoto(i) {
+  state.photos.splice(i,1);
+  renderPhotos();
+}
+
+// ─── FINALIZAR ────────────────────────────────────────────────────────────────
+function finalizarInspecao() {
+  const placa = document.getElementById('placa').value.trim();
+  const fornecedor = document.getElementById('fornecedor').value.trim();
+  if (!state.veiculo) { showToast('⚠️','Selecione o tipo de veículo'); return; }
+  if (!placa)         { showToast('⚠️','Informe a placa do veículo');   return; }
+
+  const allStates = Object.values(state.checkStates);
+  const countOk  = allStates.filter(s=>s==='ok').length;
+  const countAt  = allStates.filter(s=>s==='at').length;
+  const countRep = allStates.filter(s=>s==='rep').length;
+
+  let resultado = 'ok';
+  if (countRep > 0) resultado = 'rep';
+  else if (countAt > 0) resultado = 'at';
+
+  const now = new Date();
+  const record = {
+    id: Date.now(),
+    veiculo: state.veiculo,
+    placa, fornecedor,
+    sucata: document.getElementById('tipo-sucata').value,
+    inspetor: document.getElementById('inspetor').value,
+    setor: document.getElementById('setor').value,
+    obs: document.getElementById('obs').value,
+    checkStates: {...state.checkStates},
+    photos: [...state.photos],
+    countOk, countAt, countRep,
+    resultado,
+    dt: now.toISOString(),
+    dtFmt: now.toLocaleDateString('pt-BR')+' '+now.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),
+    auditoria: document.getElementById('aud-sim')?.checked || false,
+    audPesoEntrada: document.getElementById('aud-peso-entrada')?.value || '',
+    audPesoImpureza: document.getElementById('aud-peso-impureza')?.value || '',
+    audImpurezas: getImpurezasSelecionadas(),
+    audObs: document.getElementById('aud-obs')?.value || '',
+  };
+
+  state.historico.unshift(record);
+  state.lastResult = record;
+  try { localStorage.setItem('inspecao_historico', JSON.stringify(state.historico.slice(0,100))); } catch(e){}
+
+  showToast('✅','Inspeção finalizada com sucesso!');
+  renderResultado();
+  setTimeout(()=>{ showTab('resultado', document.querySelectorAll('.tab-btn')[2]); }, 800);
+}
+
+// ─── RESULTADO ────────────────────────────────────────────────────────────────
+function renderResultado() {
+  const r = state.lastResult;
+  const banner = document.getElementById('result-banner');
+  if (!r) { banner.classList.remove('show','res-ok','res-at','res-rep'); return; }
+
+  banner.classList.add('show');
+  banner.classList.remove('res-ok','res-at','res-rep');
+  banner.classList.add('res-'+r.resultado);
+
+  const cfgMap = {
+    ok:  {icon:'✅', title:'APROVADO',  sub:'Veículo liberado para descarga'},
+    at:  {icon:'⚠️', title:'ATENÇÃO',   sub:'Verifique os itens indicados antes da descarga'},
+    rep: {icon:'❌', title:'REPROVADO', sub:'Veículo não autorizado — irregularidades encontradas'},
+  };
+  const cfg = cfgMap[r.resultado] || cfgMap['ok'];
+
+  document.getElementById('result-icon').textContent = cfg.icon;
+  document.getElementById('result-title').textContent = cfg.title;
+  document.getElementById('result-sub').textContent = cfg.sub;
+  document.getElementById('res-ok').textContent = r.countOk;
+  document.getElementById('res-at').textContent = r.countAt;
+  document.getElementById('res-rep').textContent = r.countRep;
+
+  const allItems = [...CHECKLIST_ITEMS,...CARGA_ITEMS.map(i=>({...i,id:'c_'+i.id}))];
+  const problems = allItems.filter(i=>['at','rep'].includes(r.checkStates[i.id]));
+  const det = document.getElementById('res-details');
+  if (problems.length > 0) {
+    det.style.display = '';
+    document.getElementById('res-problems').innerHTML = problems.map(i=>{
+      const s = r.checkStates[i.id];
+      return `<div class="check-item">
+        <div class="check-info"><div class="check-title">${i.title}</div><div class="check-sub">${i.sub}</div></div>
+        <span class="${s==='at'?'badge-at':'badge-rep'} history-badge">${s==='at'?'△ Atenção':'✕ Reprovado'}</span>
+      </div>`;
+    }).join('');
+  } else { det.style.display = 'none'; }
+
+  document.getElementById('sum-placa').textContent = r.placa || '—';
+  document.getElementById('sum-veiculo').textContent = r.veiculo || '—';
+  document.getElementById('sum-fornecedor').textContent = r.fornecedor || '—';
+  document.getElementById('sum-sucata').textContent = r.sucata || '—';
+  document.getElementById('sum-inspetor').textContent = (r.inspetor+(r.setor?' · '+r.setor:'')) || '—';
+  document.getElementById('sum-dt').textContent = r.dtFmt || '—';
+
+  // Fotos
+  const fotosCard = document.getElementById('res-fotos-card');
+  const fotosWrap = document.getElementById('res-fotos');
+  if (r.photos && r.photos.length > 0) {
+    fotosCard.style.display = '';
+    fotosWrap.innerHTML = r.photos.map((src,i)=>
+      `<img class="photo-thumb" src="${src}" alt="Foto ${i+1}" style="width:80px;height:80px">`
+    ).join('');
+  } else { fotosCard.style.display = 'none'; }
+}
+
+// ─── HISTÓRICO ────────────────────────────────────────────────────────────────
+function renderHistorico() {
+  const today = new Date().toDateString();
+  let totalHoje=0, totalAprov=0, totalReprov=0;
+  state.historico.forEach(r=>{
+    if (new Date(r.dt).toDateString()===today) totalHoje++;
+    if (r.resultado==='ok') totalAprov++;
+    if (r.resultado==='rep') totalReprov++;
+  });
+  document.getElementById('hist-total').textContent = state.historico.length;
+  document.getElementById('hist-hoje').textContent = totalHoje;
+  document.getElementById('hist-aprov').textContent = totalAprov;
+  document.getElementById('hist-reprov').textContent = totalReprov;
+
+  const list = document.getElementById('historico-list');
+  if (!state.historico.length) {
+    list.innerHTML = '<div style="text-align:center;color:var(--text3);padding:32px 0;font-size:14px">📭 Nenhuma inspeção registrada ainda</div>';
+    return;
+  }
+  list.innerHTML = state.historico.map(r => {
+    const badgeCls = {ok:'badge-ok',at:'badge-at',rep:'badge-rep'}[r.resultado];
+    const badgeTxt = {ok:'✓ Aprovado',at:'△ Atenção',rep:'✕ Reprovado'}[r.resultado];
+    return `
+    <div class="history-item">
+      <div class="history-header">
+        <div>
+          <div style="font-weight:700;font-size:15px;font-family:'Barlow Condensed',sans-serif">${r.placa||'—'} · ${r.veiculo||'—'}</div>
+          <div class="history-date">${r.dtFmt}</div>
+        </div>
+        <span class="history-badge ${badgeCls}">${badgeTxt}</span>
+      </div>
+      <div class="history-details">${r.fornecedor||'Fornecedor não informado'} · ${r.sucata||'Sucata não informada'}</div>
+      <div class="history-grid">
+        <div class="history-kpi"><div class="history-kpi-val" style="color:var(--green)">${r.countOk}</div><div class="history-kpi-lbl">OK</div></div>
+        <div class="history-kpi"><div class="history-kpi-val" style="color:var(--amber)">${r.countAt}</div><div class="history-kpi-lbl">Atenção</div></div>
+        <div class="history-kpi"><div class="history-kpi-val" style="color:var(--red)">${r.countRep}</div><div class="history-kpi-lbl">Reprovado</div></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ─── AUDITORIA ────────────────────────────────────────────────────────────────
+function getFilteredRecords() {
+  const filtro = document.getElementById('aud-filtro')?.value || '';
+  let filtered = state.historico;
+  if (filtro) filtered = filtered.filter(r=>r.resultado===filtro);
+  // Date filter
+  const ini = document.getElementById('aud-inicio')?.value;
+  const fim = document.getElementById('aud-fim')?.value;
+  if (ini) filtered = filtered.filter(r=> r.dt.substring(0,10) >= ini);
+  if (fim) filtered = filtered.filter(r=> r.dt.substring(0,10) <= fim);
+  return filtered;
+}
+
+function renderAuditoria() {
+  const filtered = getFilteredRecords();
+  const list = document.getElementById('auditoria-list');
+  if (!filtered.length) {
+    list.innerHTML = '<div style="text-align:center;color:var(--text3);padding:24px 0;font-size:14px">📭 Nenhuma inspeção encontrada no período</div>';
+    return;
+  }
+  list.innerHTML = `
+    <table class="audit-table">
+      <thead>
+        <tr><th>Placa</th><th>Veículo</th><th>Data</th><th>Resultado</th><th>Inspetor</th></tr>
+      </thead>
+      <tbody>
+        ${filtered.map(r=>{
+          const dotCls = {ok:'dot-ok',at:'dot-at',rep:'dot-rep'}[r.resultado];
+          const lbl = {ok:'Aprovado',at:'Atenção',rep:'Reprovado'}[r.resultado];
+          return `<tr>
+            <td style="font-weight:700;font-family:'JetBrains Mono',monospace;font-size:13px">${r.placa||'—'}</td>
+            <td style="text-transform:capitalize">${r.veiculo||'—'}</td>
+            <td style="font-size:12px;color:var(--text3)">${r.dtFmt}</td>
+            <td><span class="status-dot ${dotCls}"></span>${lbl}</td>
+            <td style="font-size:13px">${r.inspetor||'—'}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+// ─── PDF GENERATION ───────────────────────────────────────────────────────────
+function buildPDFFor(records, titulo) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+  const cfg = getCfg();
+  const empresa = cfg.empresa || 'Inspeção de Classificação';
+  const W = 210; const margin = 16;
+  let y = 18;
+
+  // Header background
+  doc.setFillColor(20, 83, 45);
+  doc.rect(0, 0, W, 36, 'F');
+
+  doc.setTextColor(255,255,255);
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(16);
+  doc.text(empresa, margin, 14);
+  doc.setFontSize(10);
+  doc.setFont('helvetica','normal');
+  doc.text(titulo, margin, 22);
+  doc.text('Gerado em: '+new Date().toLocaleString('pt-BR'), margin, 29);
+
+  y = 46;
+  doc.setTextColor(30,30,30);
+
+  records.forEach((r, idx) => {
+    // Page break check
+    if (y > 250) { doc.addPage(); y = 18; }
+
+    // Record header
+    const resColor = r.resultado==='ok' ? [22,163,74] : r.resultado==='at' ? [217,119,6] : [220,38,38];
+    doc.setFillColor(...resColor);
+    doc.roundedRect(margin, y, W-margin*2, 8, 1, 1, 'F');
+    doc.setTextColor(255,255,255);
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(9);
+    const resLabel = {ok:'✓ APROVADO', at:'△ ATENÇÃO', rep:'✕ REPROVADO'}[r.resultado];
+    doc.text(`#${idx+1}  ${r.placa||'—'}  |  ${r.veiculo||'—'}  |  ${resLabel}`, margin+3, y+5.5);
+    y += 11;
+
+    doc.setTextColor(30,30,30);
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(8.5);
+
+    const rows = [
+      ['Fornecedor', r.fornecedor||'—', 'Tipo de sucata', r.sucata||'—'],
+      ['Inspetor',   r.inspetor||'—',   'Setor',          r.setor||'—'],
+      ['Data/Hora',  r.dtFmt||'—',      'Fotos',          (r.photos?.length||0)+' foto(s)'],
+      ['OK',         r.countOk,         'Atenção',        r.countAt, 'Reprovado', r.countRep],
+    ];
+
+    rows.forEach(cols=>{
+      if (y > 270) { doc.addPage(); y = 18; }
+      doc.setFillColor(240,248,242);
+      doc.rect(margin, y, (W-margin*2)/2, 6, 'F');
+      doc.setFont('helvetica','bold'); doc.setTextColor(80,80,80);
+      doc.text(String(cols[0]), margin+2, y+4.3);
+      doc.setFont('helvetica','normal'); doc.setTextColor(30,30,30);
+      doc.text(String(cols[1]), margin+2+(W-margin*2)/4, y+4.3);
+      if (cols[2]) {
+        doc.setFillColor(240,248,242);
+        doc.rect(margin+(W-margin*2)/2, y, (W-margin*2)/2, 6, 'F');
+        doc.setFont('helvetica','bold'); doc.setTextColor(80,80,80);
+        doc.text(String(cols[2]), margin+(W-margin*2)/2+2, y+4.3);
+        doc.setFont('helvetica','normal'); doc.setTextColor(30,30,30);
+        doc.text(String(cols[3]), margin+(W-margin*2)/2+2+(W-margin*2)/4, y+4.3);
+      }
+      y += 7;
+    });
+
+    // Obs
+    if (r.obs) {
+      if (y > 262) { doc.addPage(); y = 18; }
+      doc.setFont('helvetica','italic'); doc.setTextColor(100,100,100);
+      doc.setFontSize(8);
+      const obsLines = doc.splitTextToSize('Obs: '+r.obs, W-margin*2-4);
+      obsLines.forEach(line => {
+        if (y > 270) { doc.addPage(); y = 18; }
+        doc.text(line, margin+2, y+3.5);
+        y += 5;
+      });
+    }
+
+    // Photos — render up to 3 per record
+    if (r.photos && r.photos.length > 0) {
+      if (y > 220) { doc.addPage(); y = 18; }
+      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(80,80,80);
+      doc.text('Fotos:', margin, y+3.5);
+      y += 6;
+      const photosToDraw = r.photos.slice(0,3);
+      const photoW = (W - margin*2 - (photosToDraw.length-1)*4) / photosToDraw.length;
+      const photoH = photoW * 0.7;
+      if (y + photoH > 270) { doc.addPage(); y = 18; }
+      photosToDraw.forEach((src, pi) => {
+        try {
+          let fmt = 'JPEG';
+          if (src.includes('image/png')) fmt = 'PNG';
+          else if (src.includes('image/gif')) fmt = 'GIF';
+          else if (src.includes('image/webp')) fmt = 'WEBP';
+          doc.addImage(src, fmt, margin + pi*(photoW+4), y, photoW, photoH);
+        } catch(e) { /* skip bad image */ }
+      });
+      y += photoH + 4;
+    }
+
+    y += 6;
+    // Separator
+    doc.setDrawColor(200,200,200);
+    doc.line(margin, y-3, W-margin, y-3);
+    y += 2;
+  });
+
+  // Footer
+  const pageCount = doc.getNumberOfPages();
+  for (let p=1; p<=pageCount; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(150,150,150);
+    doc.text(`${empresa} — Página ${p}/${pageCount}`, margin, 292);
+  }
+
+  return doc;
+}
+
+function gerarRelatorioPDF() {
+  const records = getFilteredRecords();
+  if (!records.length) { showToast('⚠️','Nenhum registro para exportar'); return; }
+  showToast('⏳','Gerando PDF da auditoria...');
+  setTimeout(()=>{
+    try {
+      const ini = document.getElementById('aud-inicio')?.value || '';
+      const fim = document.getElementById('aud-fim')?.value || '';
+      const titulo = `Auditoria de Inspeções — ${ini} a ${fim} — ${records.length} registro(s)`;
+      const doc = buildPDFFor(records, titulo);
+      doc.save(`Auditoria_Inspecao_${new Date().toISOString().substring(0,10)}.pdf`);
+      showToast('✅','PDF baixado com sucesso!');
+    } catch(e) { showToast('❌','Erro ao gerar PDF: '+e.message); }
+  }, 100);
+}
+
+function gerarPDFUltima() {
+  const r = state.lastResult;
+  if (!r) { showToast('⚠️','Nenhuma inspeção para exportar'); return; }
+  showToast('⏳','Gerando PDF...');
+  setTimeout(()=>{
+    try {
+      const doc = buildPDFFor([r], `Inspeção — ${r.placa} — ${r.dtFmt}`);
+      doc.save(`Inspecao_${r.placa}_${new Date().toISOString().substring(0,10)}.pdf`);
+      showToast('✅','PDF baixado!');
+    } catch(e) { showToast('❌','Erro ao gerar PDF'); }
+  }, 100);
+}
+
+// ─── WHATSAPP ─────────────────────────────────────────────────────────────────
+function sendViaWhatsApp(text) {
+  const cfg = getCfg();
+  const num = cfg.wpp || '';
+  if (!num) {
+    if (confirm('Número do WhatsApp não configurado.\nDeseja ir para Configurações agora?')) { openConfig(); }
+    return false;
+  }
+  window.location.href = `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
+  return true;
+}
+
+function buildResultadoMsg(r) {
+  const label = {ok:'✅ APROVADO', at:'⚠️ ATENÇÃO', rep:'❌ REPROVADO'}[r.resultado];
+  const allItems = [...CHECKLIST_ITEMS,...CARGA_ITEMS.map(i=>({...i,id:'c_'+i.id}))];
+  const problems = allItems.filter(i=>['at','rep'].includes(r.checkStates[i.id]));
+  const cfg = getCfg();
+  let msg = `*INSPEÇÃO DE CLASSIFICAÇÃO*\n`;
+  if (cfg.empresa) msg += `${cfg.empresa}\n`;
+  msg += `━━━━━━━━━━━━━━━━━━━━\n`;
+  msg += `*Resultado: ${label}*\n\n`;
+  msg += `🚛 *Veículo:* ${r.placa} — ${r.veiculo}\n`;
+  msg += `🏭 *Fornecedor:* ${r.fornecedor||'—'}\n`;
+  msg += `♻️ *Sucata:* ${r.sucata||'—'}\n`;
+  msg += `👤 *Inspetor:* ${r.inspetor||'—'}${r.setor?' ('+r.setor+')':''}\n`;
+  msg += `🗓️ *Data/Hora:* ${r.dtFmt}\n`;
+  msg += `📷 *Fotos:* ${r.photos?.length||0} foto(s)\n\n`;
+  msg += `✅ OK: ${r.countOk} | ⚠️ Atenção: ${r.countAt} | ❌ Reprov.: ${r.countRep}\n`;
+  if (problems.length > 0) {
+    msg += `\n*Itens com problema:*\n`;
+    problems.forEach(i=>{
+      const s = r.checkStates[i.id];
+      msg += `${s==='at'?'⚠️':'❌'} ${i.title}\n`;
+    });
+  }
+  if (r.obs) msg += `\n📝 *Obs:* ${r.obs}\n`;
+  msg += `\n_Enviado via Gestão Integrada — Varejão da Sucata_`;
+  return msg;
+}
+
+function enviarResultadoWhatsApp() {
+  const r = state.lastResult;
+  if (!r) { showToast('⚠️','Nenhum resultado disponível'); return; }
+  const ok = sendViaWhatsApp(buildResultadoMsg(r));
+  if (ok) showToast('💬','WhatsApp aberto! Clique em Enviar.','#25D366');
+}
+
+function enviarAuditoriaWhatsApp() {
+  const records = getFilteredRecords();
+  if (!records.length) { showToast('⚠️','Nenhum registro para enviar'); return; }
+  const cfg = getCfg();
+  const ini = document.getElementById('aud-inicio')?.value || '';
+  const fim = document.getElementById('aud-fim')?.value || '';
+  const total = records.length;
+  const aprovados = records.filter(r=>r.resultado==='ok').length;
+  const atencao = records.filter(r=>r.resultado==='at').length;
+  const reprovados = records.filter(r=>r.resultado==='rep').length;
+
+  let msg = `*AUDITORIA DE INSPEÇÕES*\n`;
+  if (cfg.empresa) msg += `${cfg.empresa}\n`;
+  msg += `━━━━━━━━━━━━━━━━━━━━\n`;
+  msg += `📅 *Período:* ${ini} a ${fim}\n`;
+  msg += `📊 *Total:* ${total} inspeção(ões)\n\n`;
+  msg += `✅ Aprovados: ${aprovados}\n`;
+  msg += `⚠️ Atenção: ${atencao}\n`;
+  msg += `❌ Reprovados: ${reprovados}\n\n`;
+  msg += `*Detalhes:*\n`;
+  records.slice(0,15).forEach((r,i)=>{
+    const label = {ok:'✅',at:'⚠️',rep:'❌'}[r.resultado];
+    msg += `${i+1}. ${label} ${r.placa||'—'} | ${r.veiculo||'—'} | ${r.dtFmt}\n`;
+  });
+  if (records.length > 15) msg += `...e mais ${records.length-15} registro(s)\n`;
+  msg += `\n_Relatório completo disponível em PDF no App_\n`;
+  msg += `_Enviado via Gestão Integrada — Varejão da Sucata_`;
+
+  const ok = sendViaWhatsApp(msg);
+  if (ok) showToast('💬','WhatsApp aberto! Clique em Enviar.');
+}
+
+// ─── AUDITORIA PANEL ──────────────────────────────────────────────────────────
+const IMPUREZA_OPTS = [
+  {value:'01', label:'01 – TERRA, AREIA OU BARRO'},
+  {value:'02', label:'02 – PLÁSTICO'},
+  {value:'03', label:'03 – BORRACHA'},
+  {value:'04', label:'04 – MADEIRA'},
+  {value:'05', label:'05 – RESÍDUOS, LIXO'},
+  {value:'06', label:'06 – AMORTECEDORES PRESSURIZADOS'},
+  {value:'07', label:'07 – CILINDROS OU BOTIJÕES VÁLVULADOS'},
+  {value:'08', label:'08 – VIDROS'},
+  {value:'09', label:'09 – ESPUMA'},
+  {value:'10', label:'10 – MATERIAL NÃO METÁLICO'},
+  {value:'11', label:'11 – OUTROS'},
+];
+
+function buildImpurezaSelect(selectedValue) {
+  return `<select class="field-select" style="border-color:rgba(96,165,250,0.3);flex:1">
+    <option value="">Selecione o tipo...</option>
+    ${IMPUREZA_OPTS.map(o=>`<option value="${o.value}"${o.value===selectedValue?' selected':''}>${o.label}</option>`).join('')}
+  </select>`;
+}
+
+function addImpurezaLinha(selectedValue) {
+  const lista = document.getElementById('impureza-lista');
+  if (!lista) return;
+  const div = document.createElement('div');
+  div.className = 'impureza-linha';
+  div.style.cssText = 'display:flex;gap:6px;align-items:center;';
+  div.innerHTML = buildImpurezaSelect(selectedValue||'') +
+    `<button type="button" onclick="removeImpurezaLinha(this)"
+      style="flex-shrink:0;width:34px;height:42px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);
+             color:#f87171;border-radius:6px;cursor:pointer;font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center;">
+      ✕
+    </button>`;
+  lista.appendChild(div);
+}
+
+function removeImpurezaLinha(btn) {
+  const lista = document.getElementById('impureza-lista');
+  const linha = btn.closest('.impureza-linha');
+  if (lista && linha) {
+    // Não remove se for a última linha
+    if (lista.querySelectorAll('.impureza-linha').length > 1) {
+      lista.removeChild(linha);
+    } else {
+      // Apenas limpa o select
+      const sel = linha.querySelector('select');
+      if (sel) sel.value = '';
+    }
+  }
+}
+
+function getImpurezasSelecionadas() {
+  const selects = document.querySelectorAll('#impureza-lista .impureza-linha select');
+  const valores = [];
+  selects.forEach(s => {
+    if (s.value) {
+      const opt = IMPUREZA_OPTS.find(o => o.value === s.value);
+      valores.push({ value: s.value, label: opt ? opt.label : s.value });
+    }
+  });
+  return valores;
+}
+
+function resetImpurezas() {
+  const lista = document.getElementById('impureza-lista');
+  if (!lista) return;
+  lista.innerHTML = '';
+  addImpurezaLinha();
+}
+
+function toggleAuditoriaPanel() {
+  const sim = document.getElementById('aud-sim');
+  const panel = document.getElementById('auditoria-panel');
+  if (!panel) return;
+  const show = sim && sim.checked;
+  panel.style.display = show ? 'block' : 'none';
+  if (show && document.getElementById('impureza-lista').children.length === 0) {
+    addImpurezaLinha();
+  }
+}
+
+// ─── UTILS ────────────────────────────────────────────────────────────────────
+function novaInspecao() {
+  state.veiculo = '';
+  state.checkStates = {};
+  state.cargaStates = {};
+  state.photos = [];
+  ['placa','fornecedor','obs','inspetor'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  ['tipo-sucata','setor'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  // Reset auditoria
+  document.querySelectorAll('input[name="auditoria"]').forEach(r=>r.checked=false);
+  ['aud-peso-entrada','aud-peso-impureza'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  const audObs = document.getElementById('aud-obs'); if(audObs) audObs.value='';
+  resetImpurezas();
+  const audPanel = document.getElementById('auditoria-panel'); if(audPanel) audPanel.style.display='none';
+  document.querySelectorAll('.vehicle-btn').forEach(b=>b.classList.remove('selected'));
+  renderChecklist();
+  renderPhotos();
+  updateProgress();
+  showTab('inspecao', document.querySelectorAll('.tab-btn')[0]);
+  showToast('🔄','Nova inspeção iniciada');
+}
+
+function compartilhar() {
+  const r = state.lastResult;
+  if (!r) return;
+  const txt = buildResultadoMsg(r);
+  if (navigator.share) {
+    navigator.share({title:'Inspeção', text:txt}).catch(()=>{});
+  } else if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt).then(()=>showToast('📋','Copiado para a área de transferência'));
+  } else {
+    showToast('📤','Compartilhamento não disponível');
+  }
+}
+
+let toastTimer;
+function showToast(icon, msg) {
+  clearTimeout(toastTimer);
+  document.getElementById('toast-icon').textContent = icon;
+  document.getElementById('toast-msg').textContent = msg;
+  const t = document.getElementById('toast');
+  t.classList.add('show');
+  toastTimer = setTimeout(()=>t.classList.remove('show'), 3200);
+}
+
+// ─── START ────────────────────────────────────────────────────────────────────
+window.addEventListener('load', init);
+
+// ─── PWA INSTALL BANNER ───────────────────────────────────────────────────────
+let _deferredPrompt = null;
+
+const _isStandalone = window.matchMedia('(display-mode: standalone)').matches
+  || window.navigator.standalone === true;
+const _isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const _isDismissed = sessionStorage.getItem('pwa-dismissed') === '1';
+
+function _showBanner() {
+  if (_isStandalone || _isDismissed) return;
+  const banner = document.getElementById('pwa-banner');
+  const btnInstall = document.getElementById('pwa-btn-install');
+  const txtSub = document.getElementById('pwa-txt-sub');
+  if (!banner) return;
+
+  if (_isIOS) {
+    // iOS Safari: instrução manual
+    if (btnInstall) btnInstall.style.display = 'none';
+    if (txtSub) txtSub.innerHTML =
+      'Toque em <b style="color:#4ade80">Compartilhar</b> (⎙) no Safari e depois <b style="color:#4ade80">"Adicionar à Tela de Início"</b>.';
+  } else {
+    // Android / Chrome: mostra botão normal; se beforeinstallprompt vier, liga ao prompt nativo
+    if (btnInstall) btnInstall.style.display = '';
+  }
+
+  banner.style.display = 'flex';
+}
+
+// Captura o evento nativo (Chrome/Android com HTTPS)
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  _deferredPrompt = e;
+  _showBanner();
+});
+
+window.addEventListener('appinstalled', () => {
+  const banner = document.getElementById('pwa-banner');
+  if (banner) banner.style.display = 'none';
+  _deferredPrompt = null;
+  showToast('📲', 'App instalado na tela inicial!');
+});
+
+// Mostra o banner em qualquer contexto (file://, http://, etc.)
+window.addEventListener('load', () => setTimeout(_showBanner, 1800));
+
+function installPWA() {
+  if (_deferredPrompt) {
+    // Chrome/Android com HTTPS: usa o prompt nativo
+    _deferredPrompt.prompt();
+    _deferredPrompt.userChoice.then(() => { _deferredPrompt = null; });
+  } else {
+    // Sem prompt nativo: mostra instruções manuais
+    const txtSub = document.getElementById('pwa-txt-sub');
+    const btnInstall = document.getElementById('pwa-btn-install');
+    if (txtSub) txtSub.innerHTML =
+      'No Chrome: toque no menu <b style="color:#4ade80">⋮</b> e selecione <b style="color:#4ade80">"Adicionar à tela inicial"</b>.';
+    if (btnInstall) btnInstall.style.display = 'none';
+  }
+}
+
+function dismissPWA() {
+  const banner = document.getElementById('pwa-banner');
+  if (banner) banner.style.display = 'none';
+  sessionStorage.setItem('pwa-dismissed', '1');
+}
+</script>
+
+<!-- ═══ PWA INSTALL BANNER ═══ -->
+<div id="pwa-banner" style="
+  display:none;
+  position:fixed;bottom:80px;left:12px;right:12px;z-index:9999;
+  background:linear-gradient(135deg,#1a4429,#1f5030);
+  border:1px solid #4ade80;border-radius:16px;
+  padding:14px 16px;align-items:center;gap:12px;
+  box-shadow:0 8px 32px rgba(0,0,0,0.5);
+  animation:slideUp .35s ease;">
+  <!-- ícone -->
+  <div style="flex-shrink:0;width:44px;height:44px;background:#0f2d1a;border-radius:10px;
+              border:1px solid rgba(74,222,128,0.4);display:flex;align-items:center;justify-content:center;font-size:22px;">
+    📲
+  </div>
+  <!-- texto -->
+  <div style="flex:1;min-width:0">
+    <div style="font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;
+                color:#4ade80;letter-spacing:.5px;text-transform:uppercase">Instalar App</div>
+    <div id="pwa-txt-sub" style="font-size:12px;color:#a7d9b3;margin-top:2px;line-height:1.4">
+      Adicione à tela inicial para acesso rápido, sem precisar do navegador.
+    </div>
+  </div>
+  <!-- botões -->
+  <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
+    <button id="pwa-btn-install" onclick="installPWA()" style="
+      background:#4ade80;color:#0f2d1a;border:none;border-radius:8px;
+      padding:7px 14px;font-family:'Barlow Condensed',sans-serif;
+      font-weight:700;font-size:13px;letter-spacing:.5px;cursor:pointer;">
+      INSTALAR
+    </button>
+    <button onclick="dismissPWA()" style="
+      background:transparent;color:#a7d9b3;border:1px solid rgba(74,222,128,0.3);
+      border-radius:8px;padding:5px 14px;font-family:'Barlow Condensed',sans-serif;
+      font-weight:600;font-size:12px;cursor:pointer;">
+      Agora não
+    </button>
+  </div>
+</div>
+
+<style>
+@keyframes slideUp {
+  from { opacity:0; transform:translateY(20px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+</style>
+</body>
+</html>
